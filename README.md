@@ -1,8 +1,8 @@
 # FlowGPT Connection Diagnostics
 
-[Installation and usage guide](docs/GUIDE.md) · [Privacy policy](docs/PRIVACY.md)
+[Install from the Chrome Web Store](https://chromewebstore.google.com/detail/flowgpt-connection-diagnostics/bcpjmhjiednebfodhdfeijhlndckmaem) · [Usage guide](docs/GUIDE.md) · [Privacy policy](docs/PRIVACY.md)
 
-This Chrome extension helps FlowGPT and Emochi users record connection failures and share a diagnostic report with support. To try it from source, open `chrome://extensions`, turn on **Developer mode**, click **Load unpacked**, and select the folder containing `manifest.json`.
+This Chrome extension helps FlowGPT and Emochi users record connection failures and share a diagnostic report with support. Open the Chrome Web Store listing in desktop Chrome and click **Add to Chrome**.
 
 1. Open the affected FlowGPT or Emochi page and choose **Start recording** in the extension.
 2. Repeat the action that failed in that tab without changing networks. The page panel shows the countdown and the number of failed requests. You can hide it and keep recording.
@@ -17,5 +17,3 @@ For a page-level Cloudflare error, the extension looks for the public IP in the 
 The ZIP contains the selected report as text, all failures recorded so far in CSV and JSON, and one screenshot of the current page. Stop recording first if you want the bundle to cover the full test. Saving a standalone image combines the visible webpage and report in one PNG. Review the screenshot for private content before sharing.
 
 Use **Filter requests** to narrow by request area or failure type. The ZIP still includes every recorded failure with both labels and the evidence behind the classification. A 403 with only a Ray ID is marked source unverified. Cloudflare-generated errors are identified from their diagnostic headers or a recognized block page with a matching Ray ID.
-
-The Chrome Web Store is the distribution path for regular users.

@@ -2,20 +2,10 @@
 
 Collect a report in desktop Chrome when FlowGPT or Emochi fails to load or sign in.
 
-## Install from source
+## Install from the Chrome Web Store
 
-1. Download and unzip the extension files. Find the folder that contains `manifest.json`.
-2. Type `chrome://extensions` in Chrome’s address bar. Turn on **Developer mode** in the top-right corner.
-
-   ![The Developer mode switch on Chrome’s Extensions page](images/developer-mode.png)
-
-3. Click **Load unpacked** and select the folder containing `manifest.json`.
-
-   ![The Load unpacked button on Chrome’s Extensions page](images/load-unpacked.png)
-
-4. Check that **FlowGPT Connection Diagnostics** appears and its switch is on.
-
-   ![The enabled FlowGPT Connection Diagnostics extension](images/installed-extension.png)
+1. Open [FlowGPT Connection Diagnostics in the Chrome Web Store](https://chromewebstore.google.com/detail/flowgpt-connection-diagnostics/bcpjmhjiednebfodhdfeijhlndckmaem) in desktop Chrome.
+2. Click **Add to Chrome**, then **Add extension** in the confirmation dialog.
 
 ## Run a test
 
