@@ -14,6 +14,8 @@ Collect a report in desktop Chrome when FlowGPT or Emochi fails to load or sign 
 3. Open the extension again and click **Stop recording**. Use **Filter requests** to find the relevant failure by request area or failure type.
 4. With the error still visible, click **Download ZIP**. It includes the selected report, all recorded failures, and a screenshot of the visible page. Review the screenshot and share the ZIP privately with support.
 
-![Example diagnostics popup filtered to a sign-in challenge, with Download ZIP visible](images/filter-and-download.png)
+![Diagnostics popup filtered to a sign-in challenge, with Download ZIP visible](images/filter-and-download-v0.5.6.png)
+
+*Example from v0.5.6 using sample data.*
 
 To test another tab, start a separate recording there.
