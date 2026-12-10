@@ -4,6 +4,7 @@ import { WINDOW_MS, HOSTS, captureProgress, failureFrom, isRecording, rayId, req
 const networkFilter = { urls: HOSTS.map((host) => "https://*." + host + "/*") };
 const alarmPrefix = "recording-deadline:";
 const badgeAccent = "#4f40b7";
+const panelVersion = "restart-1";
 const updates = new Map();
 
 function update(tabId, task) {
@@ -29,6 +30,19 @@ function save(session) {
 async function clearSession(tabId) {
   await chrome.storage.session.remove(sessionKey(tabId));
   await chrome.alarms.clear(alarmPrefix + tabId);
+}
+
+async function startRecording(tabId) {
+  const tab = await chrome.tabs.get(tabId);
+  if (!tab.active || !requestUrl(tab.url)) throw new Error("Open FlowGPT or Emochi in this tab first.");
+  const startedAt = Date.now();
+  const next = {
+    id: crypto.randomUUID(), tabId, startedAt, endsAt: startedAt + WINDOW_MS,
+    failures: [], stopped: false, limitReached: false,
+  };
+  await save(next);
+  await chrome.alarms.create(alarmPrefix + tabId, { when: next.endsAt });
+  await publishProgress(tabId, next);
 }
 
 function withFailure(session, failure) {
@@ -63,7 +77,7 @@ async function identifyBlockPage(tabId, pageUrl, session) {
   return next;
 }
 
-async function publishProgress(tabId, session, inject = false) {
+async function publishProgress(tabId, session) {
   const current = captureProgress(session);
   const badge = {
     recording: ["REC", badgeAccent],
@@ -75,13 +89,15 @@ async function publishProgress(tabId, session, inject = false) {
     : null;
   const message = { type: "capture-progress", panel };
   const deliver = async () => {
+    let response;
     try {
-      await chrome.tabs.sendMessage(tabId, message, { frameId: 0 });
-    } catch {
-      if (!panel || !inject || !requestUrl((await chrome.tabs.get(tabId)).url)) return;
-      await chrome.scripting.executeScript({ target: { tabId }, files: ["progress-panel.js"] });
-      await chrome.tabs.sendMessage(tabId, message, { frameId: 0 });
-    }
+      response = await chrome.tabs.sendMessage(tabId, message, { frameId: 0 });
+    } catch {}
+    if (response?.panelVersion === panelVersion) return;
+    const tab = await chrome.tabs.get(tabId).catch(() => null);
+    if (!requestUrl(tab?.url)) return;
+    await chrome.scripting.executeScript({ target: { tabId }, files: ["progress-panel.js"] });
+    await chrome.tabs.sendMessage(tabId, message, { frameId: 0 });
   };
   await Promise.allSettled([
     chrome.action.setBadgeText({ tabId, text: badge?.[0] ?? "" }),
@@ -130,7 +146,7 @@ chrome.tabs.onUpdated.addListener((tabId, change, tab) => {
     const session = await readSession(tabId);
     if (!session) return;
     const current = await identifyBlockPage(tabId, tab.url, session);
-    await publishProgress(tabId, current, isRecording(current));
+    await publishProgress(tabId, current);
   }).catch(() => {});
 });
 
@@ -149,6 +165,15 @@ chrome.alarms.onAlarm.addListener((alarm) => {
 });
 
 chrome.runtime.onMessage.addListener((message, sender, respond) => {
+  if (message?.action === "restart-progress" && sender.tab && sender.frameId === 0 && requestUrl(sender.url)) {
+    const tabId = sender.tab.id;
+    update(tabId, async () => {
+      const session = await readSession(tabId);
+      if (!session || isRecording(session)) throw new Error("This recording has not finished.");
+      await startRecording(tabId);
+    }).then(() => respond({ ok: true }), (error) => respond({ error: error.message }));
+    return true;
+  }
   if (message?.action === "hide-progress" && sender.tab && sender.frameId === 0 && requestUrl(sender.url)) {
     const tabId = sender.tab.id;
     update(tabId, async () => {
@@ -180,16 +205,7 @@ chrome.runtime.onMessage.addListener((message, sender, respond) => {
       }
       return;
     }
-    const tab = await chrome.tabs.get(tabId);
-    if (!tab.active || !requestUrl(tab.url)) throw new Error("Open FlowGPT or Emochi in this tab first.");
-    const startedAt = Date.now();
-    const next = {
-      id: crypto.randomUUID(), tabId, startedAt, endsAt: startedAt + WINDOW_MS,
-      failures: [], stopped: false, limitReached: false,
-    };
-    await save(next);
-    await chrome.alarms.create(alarmPrefix + tabId, { when: next.endsAt });
-    await publishProgress(tabId, next, true);
+    await startRecording(tabId);
   }).then(() => respond({ ok: true }), (error) => respond({ error: error.message }));
   return true;
 });

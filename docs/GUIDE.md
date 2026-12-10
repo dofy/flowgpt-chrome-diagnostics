@@ -19,3 +19,5 @@ Collect a report in desktop Chrome when FlowGPT or Emochi fails to load or sign 
 *Example from v0.5.6 using sample data.*
 
 To test another tab, start a separate recording there.
+
+To repeat a test in the same tab, click the restart icon in the page panel after recording ends. Save the previous ZIP first; a new recording replaces that tab's previous failures.
