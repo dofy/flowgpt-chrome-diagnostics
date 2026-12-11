@@ -19,3 +19,7 @@ For a page-level Cloudflare error, the extension looks for the public IP in the 
 The ZIP contains the selected report as text, all failures recorded so far in CSV and JSON, and one screenshot of the current page. Stop recording first if you want the bundle to cover the full test. Saving a standalone image combines the visible webpage and report in one PNG; very long reports are shortened in the image, while Copy report and the ZIP retain the full captured text. Review the report, cURL command, ZIP and screenshot for private content before sharing. Chrome does not expose every browser-managed header or every request body; the report marks missing replay data instead of claiming the cURL command is exact.
 
 Use **Filter requests** to narrow by request area or failure type. The ZIP still includes every recorded failure with both labels and the evidence behind the classification. A 403 with only a Ray ID is marked source unverified. Cloudflare-generated errors are identified from their diagnostic headers or a recognized block page with a matching Ray ID.
+
+## Test a local build
+
+Run `node scripts/build-local.mjs`, then load the fixed `dist/local` directory through **chrome://extensions** → **Developer mode** → **Load unpacked**. For later code changes, run the same command, click **Reload** on the extension card, and refresh the page being tested. The directory path stays the same across versions.
