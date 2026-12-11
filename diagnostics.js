@@ -1,7 +1,9 @@
 import { classifyFailure, failurePriority, failureTypes, requestAreas } from "./classification.js";
+import { makeCurl, replayNotes } from "./replay.js";
 
 export const WINDOW_MS = 5 * 60 * 1000;
 export const HOSTS = ["flowgpt.com", "emochi.com", "flow.chat"];
+export const RECORDING_ORIGINS = ["*://*/*"];
 
 export function sessionKey(tabId) {
   return "diagnostics:" + tabId;
@@ -15,6 +17,18 @@ export function requestUrl(raw) {
     }
     // Keep the request route while removing credentials, query parameters and fragments.
     return new URL(url.origin + url.pathname);
+  } catch {
+    return null;
+  }
+}
+
+export function failureUrl(raw) {
+  try {
+    const url = new URL(raw);
+    if (url.protocol !== "https:" && url.protocol !== "http:") return null;
+    // A fragment is never sent over HTTP; retain the rest for request replay.
+    url.hash = "";
+    return url;
   } catch {
     return null;
   }
@@ -40,7 +54,7 @@ export function ipAddress(value = "") {
 }
 
 export function failureFrom(details) {
-  const url = requestUrl(details.url);
+  const url = failureUrl(details.url);
   if (!url || url.pathname === "/cdn-cgi/trace" || url.pathname.startsWith("/cdn-cgi/challenge-platform/")) return null;
   const header = (name) => details.responseHeaders?.find((item) => item.name.toLowerCase() === name)?.value;
   const code = (name) => {
@@ -112,5 +126,8 @@ export function makeReport(failure, ip, vpn) {
     "Public IP: " + (ip?.value || "Unavailable"),
     ...(ip ? ["IP source: " + ip.source] : []),
     "VPN or proxy: " + vpn,
+    "Reproduction cURL (may contain credentials; share privately):",
+    makeCurl(failure),
+    ...replayNotes(failure).map((note) => "Replay note: " + note),
   ].join("\n");
 }

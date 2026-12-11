@@ -1,8 +1,10 @@
 import { classifyFailure, failureTypes, requestAreas } from "./classification.js";
-import { WINDOW_MS, captureProgress, ipAddress, makeReport, rayId, requestUrl, sessionKey, timeLeft } from "./diagnostics.js";
+import { WINDOW_MS, RECORDING_ORIGINS, captureProgress, ipAddress, makeReport, rayId, requestUrl, sessionKey, timeLeft } from "./diagnostics.js";
 import { saveBundle, saveEvidence } from "./evidence.js";
+import { makeCurl } from "./replay.js";
 
 const get = (id) => document.getElementById(id);
+get("extension-version").textContent = "v" + chrome.runtime.getManifest().version;
 const failureSelect = get("failure");
 const areaFilter = get("area-filter");
 const failureFilter = get("failure-filter");
@@ -80,7 +82,7 @@ async function getIp(item, owner) {
       // A navigation or browser-generated error page may prevent reading the footer.
     }
   }
-  if (Date.now() - item.receivedAt > WINDOW_MS || owner.tabId !== tab?.id) return null;
+  if (Date.now() - item.receivedAt > WINDOW_MS || owner.tabId !== tab?.id || !requestUrl(item.url)) return null;
   try {
     const endpoint = new URL("/cdn-cgi/trace", item.url);
     const response = await fetch(endpoint, {
@@ -182,6 +184,9 @@ function render() {
 async function send(action) {
   tell("");
   try {
+    if (action === "start" && !await chrome.permissions.request({ origins: RECORDING_ORIGINS })) {
+      throw new Error("Site access is needed to record cross-site requests from this tab.");
+    }
     const response = await chrome.runtime.sendMessage({ action, tabId: tab?.id });
     if (!response?.ok) throw new Error(response?.error || "Try opening this extension again.");
     if (action === "start") window.close();
@@ -214,6 +219,14 @@ get("copy").addEventListener("click", async () => {
     report.focus();
     report.select();
     tell("Report selected. Press Ctrl+C or Command+C to copy.");
+  }
+});
+get("copy-curl").addEventListener("click", async () => {
+  try {
+    await navigator.clipboard.writeText(makeCurl(failure));
+    tell("cURL copied. It may contain credentials; share privately.");
+  } catch {
+    tell("Could not copy cURL. Select it from the report preview.");
   }
 });
 async function exportReport(bundle) {

@@ -10,7 +10,10 @@
   <main>
     <header>
       <img src="icons/diagnostics-48.png" width="36" height="36" alt="">
-      <h1>Connection Diagnostics</h1>
+      <div class="brand">
+        <h1>Connection Diagnostics</h1>
+        <small id="extension-version" class="version"></small>
+      </div>
     </header>
     <div id="capture-status" class="capture-status" data-phase="idle">
       <strong id="capture-phase" role="status">Not started</strong>
@@ -23,7 +26,7 @@
         <li>Click <strong>Start recording</strong> and repeat what failed in the same tab.</li>
         <li>Open this extension again. Download the ZIP or copy the report, then send it to support.</li>
       </ol>
-      <p class="hint">Recording saves failed request URLs and diagnostic details on this device. The report can include your public IP. You choose whether to share the report with support.</p>
+      <p class="hint">Chrome may ask for website access so this tab's requests to other services can be included. Only failed requests in the selected tab are saved on this device. Reports can contain full URLs, request headers, request bodies, cookies, tokens and your public IP. Review before sharing.</p>
     </section>
     <div class="capture-actions">
       <p id="recording" hidden></p>
@@ -65,10 +68,11 @@
       <div class="controls report-actions" data-selection>
         <button type="button" id="bundle">Download ZIP</button>
         <button type="button" class="secondary" id="copy">Copy report</button>
+        <button type="button" class="secondary" id="copy-curl">Copy cURL</button>
         <button type="button" class="secondary" id="evidence">Save image</button>
       </div>
       <textarea id="report" data-selection spellcheck="false" readonly aria-label="Support report preview"></textarea>
-      <p class="hint" data-selection>ZIP includes all captured requests. Review the screenshot before sharing.</p>
+      <p class="hint" data-selection>Report, cURL and ZIP may contain live credentials. Share privately only with trusted support; review the screenshot too.</p>
     </section>
     <p id="feedback" role="status" hidden></p>
     <footer id="footer">

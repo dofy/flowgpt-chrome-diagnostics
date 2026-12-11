@@ -1,11 +1,27 @@
 import { failurePriority } from "./classification.js";
-import { WINDOW_MS, HOSTS, captureProgress, failureFrom, isRecording, rayId, requestUrl, sessionKey } from "./diagnostics.js";
+import { WINDOW_MS, RECORDING_ORIGINS, captureProgress, failureFrom, isRecording, rayId, requestUrl, sessionKey } from "./diagnostics.js";
+import { captureRequestBody, captureRequestHeaders } from "./replay.js";
 
-const networkFilter = { urls: HOSTS.map((host) => "https://*." + host + "/*") };
+const networkFilter = { urls: RECORDING_ORIGINS };
 const alarmPrefix = "recording-deadline:";
 const badgeAccent = "#4f40b7";
-const panelVersion = "restart-1";
+const panelVersion = "progress-9:" + chrome.runtime.getManifest().version;
 const updates = new Map();
+const pendingRequests = new Map();
+const recordingTabs = new Map();
+const recordingTabsReady = chrome.storage.session.get(null).then((items) => {
+  for (const [key, session] of Object.entries(items)) {
+    if (/^diagnostics:\d+$/.test(key) && isRecording(session)) {
+      recordingTabs.set(session.tabId, { startedAt: session.startedAt, endsAt: session.endsAt });
+    }
+  }
+}).catch(() => {});
+
+function clearPendingForTab(tabId) {
+  for (const [requestId, request] of pendingRequests) {
+    if (request.tabId === tabId) pendingRequests.delete(requestId);
+  }
+}
 
 function update(tabId, task) {
   // Keep writes to the same tab ordered without blocking other tabs.
@@ -28,6 +44,8 @@ function save(session) {
 }
 
 async function clearSession(tabId) {
+  recordingTabs.delete(tabId);
+  clearPendingForTab(tabId);
   await chrome.storage.session.remove(sessionKey(tabId));
   await chrome.alarms.clear(alarmPrefix + tabId);
 }
@@ -35,12 +53,18 @@ async function clearSession(tabId) {
 async function startRecording(tabId) {
   const tab = await chrome.tabs.get(tabId);
   if (!tab.active || !requestUrl(tab.url)) throw new Error("Open FlowGPT or Emochi in this tab first.");
+  if (!await chrome.permissions.contains({ origins: RECORDING_ORIGINS })) {
+    throw new Error("Allow access to sites requested by this tab before recording.");
+  }
+  const previous = await readSession(tabId);
   const startedAt = Date.now();
   const next = {
     id: crypto.randomUUID(), tabId, startedAt, endsAt: startedAt + WINDOW_MS,
-    failures: [], stopped: false, limitReached: false,
+    failures: [], stopped: false, limitReached: false, dockSide: previous?.dockSide === "left" ? "left" : "right",
   };
   await save(next);
+  clearPendingForTab(tabId);
+  recordingTabs.set(tabId, { startedAt: next.startedAt, endsAt: next.endsAt });
   await chrome.alarms.create(alarmPrefix + tabId, { when: next.endsAt });
   await publishProgress(tabId, next);
 }
@@ -54,7 +78,7 @@ function withFailure(session, failure) {
 async function identifyBlockPage(tabId, pageUrl, session) {
   const url = requestUrl(pageUrl);
   const candidates = session.failures.filter((item) => item.type === "main_frame"
-    && item.status === 403 && !item.challenge && !item.blockPage && item.ray && item.url === url?.href);
+    && item.status === 403 && !item.challenge && !item.blockPage && item.ray && requestUrl(item.url)?.href === url?.href);
   if (!candidates.length) return session;
   const results = await chrome.scripting.executeScript({
     target: { tabId },
@@ -84,8 +108,8 @@ async function publishProgress(tabId, session) {
     detected: ["ERR", "#9b411c"],
     ready: ["RPT", badgeAccent],
   }[current.phase];
-  const panel = session && !session.panelHidden
-    ? { current, finished: captureProgress(session, session.endsAt) }
+  const panel = session
+    ? { current, finished: captureProgress(session, session.endsAt), dockSide: session.dockSide }
     : null;
   const message = { type: "capture-progress", panel };
   const deliver = async () => {
@@ -107,40 +131,101 @@ async function publishProgress(tabId, session) {
   ]);
 }
 
-function record(details) {
+function duringRecording(details, task) {
   const { tabId } = details;
   if (tabId < 0) return;
-  const failure = failureFrom(details);
-  if (!failure) return;
   const receivedAt = Date.now();
-  void update(tabId, async () => {
-    const session = await readSession(tabId);
-    if (!isRecording(session, receivedAt) || receivedAt < session.startedAt) return;
-    const previous = session.failures.find((item) => item.id === failure.id);
-    const observed = previous?.status && !failure.status && previous.url === failure.url
-      ? { ...previous, error: failure.error } : { ...failure, receivedAt };
-    const next = withFailure(session, { ...observed, priority: failurePriority(observed) });
-    try {
-      await save(next);
-    } catch (error) {
-      if (!/quota/i.test(error.message)) throw error;
-      // Preserve the last stored snapshot and report that recording ended at the storage limit.
-      const limited = { ...session, stopped: true, limitReached: true };
-      await save(limited);
-      await chrome.alarms.clear(alarmPrefix + tabId);
-      await publishProgress(tabId, limited);
+  void recordingTabsReady.then(() => {
+    const active = recordingTabs.get(tabId);
+    if (!active || receivedAt < active.startedAt) return;
+    if (receivedAt >= active.endsAt) {
+      recordingTabs.delete(tabId);
+      clearPendingForTab(tabId);
       return;
     }
-    if (next.failures.length !== session.failures.length) {
-      await publishProgress(tabId, next);
-    }
-  }).catch((error) => console.warn("FlowGPT diagnostics could not save a network event", error.name));
+    return update(tabId, async () => {
+      const current = recordingTabs.get(tabId);
+      if (!current || receivedAt < current.startedAt || receivedAt >= current.endsAt) return;
+      await task();
+    });
+  }).catch((error) => console.warn("FlowGPT diagnostics could not process a network event", error.name));
 }
 
-chrome.webRequest.onHeadersReceived.addListener(record, networkFilter, ["responseHeaders"]);
-chrome.webRequest.onErrorOccurred.addListener(record, networkFilter);
+function record(details, terminal = false) {
+  duringRecording(details, async () => {
+    try {
+      const failure = failureFrom(details);
+      if (!failure) return;
+      const session = await readSession(details.tabId);
+      if (!isRecording(session, details.timeStamp) || details.timeStamp < session.startedAt) return;
+      const request = pendingRequests.get(details.requestId);
+      const complete = {
+        ...failure,
+        requestHeaders: request?.headers ?? [],
+        headerCapture: request?.headerCapture ?? "unavailable",
+        requestBody: request?.body ?? { status: ["GET", "HEAD"].includes(failure.method) ? "none" : "unavailable" },
+      };
+      const previous = session.failures.find((item) => item.id === failure.id);
+      const observed = previous?.status && !failure.status && previous.url === failure.url
+        ? { ...previous, error: failure.error } : { ...complete, receivedAt: Date.now() };
+      const next = withFailure(session, { ...observed, priority: failurePriority(observed) });
+      try {
+        await save(next);
+      } catch (error) {
+        if (!/quota/i.test(error.message)) throw error;
+        // Preserve the last stored snapshot and report that recording ended at the storage limit.
+        const limited = { ...session, stopped: true, limitReached: true };
+        await save(limited);
+        recordingTabs.delete(details.tabId);
+        clearPendingForTab(details.tabId);
+        await chrome.alarms.clear(alarmPrefix + details.tabId);
+        await publishProgress(details.tabId, limited);
+        return;
+      }
+      if (next.failures.length !== session.failures.length) await publishProgress(details.tabId, next);
+    } finally {
+      if (terminal) pendingRequests.delete(details.requestId);
+    }
+  });
+}
+
+chrome.webRequest.onBeforeRequest.addListener((details) => {
+  duringRecording(details, async () => {
+    const previous = pendingRequests.get(details.requestId) ?? {};
+    pendingRequests.set(details.requestId, {
+      ...previous, tabId: details.tabId, body: captureRequestBody(details.requestBody, details.method),
+    });
+  });
+}, networkFilter, ["requestBody"]);
+
+chrome.webRequest.onSendHeaders.addListener((details) => {
+  duringRecording(details, async () => {
+    const previous = pendingRequests.get(details.requestId) ?? {};
+    const captured = captureRequestHeaders(details.requestHeaders);
+    pendingRequests.set(details.requestId, {
+      ...previous, tabId: details.tabId, headers: captured.headers, headerCapture: captured.status,
+    });
+  });
+}, networkFilter, ["requestHeaders", "extraHeaders"]);
+
+chrome.webRequest.onHeadersReceived.addListener((details) => record(details), networkFilter, ["responseHeaders"]);
+chrome.webRequest.onErrorOccurred.addListener((details) => record(details, true), networkFilter);
+chrome.webRequest.onCompleted.addListener((details) => {
+  duringRecording(details, async () => { pendingRequests.delete(details.requestId); });
+}, networkFilter);
 
 chrome.tabs.onUpdated.addListener((tabId, change, tab) => {
+  if (change.url && !requestUrl(change.url)) {
+    void update(tabId, async () => {
+      const session = await readSession(tabId);
+      if (!isRecording(session)) return;
+      await save({ ...session, stopped: true, stoppedAt: Date.now() });
+      recordingTabs.delete(tabId);
+      clearPendingForTab(tabId);
+      await chrome.alarms.clear(alarmPrefix + tabId);
+    }).catch(() => {});
+    return;
+  }
   if (change.status !== "complete" || !requestUrl(tab.url)) return;
   void update(tabId, async () => {
     const session = await readSession(tabId);
@@ -160,7 +245,11 @@ chrome.alarms.onAlarm.addListener((alarm) => {
   if (!Number.isInteger(tabId) || tabId < 0) return;
   void update(tabId, async () => {
     const session = await readSession(tabId);
-    if (session && !isRecording(session)) await publishProgress(tabId, session);
+    if (session && !isRecording(session)) {
+      recordingTabs.delete(tabId);
+      clearPendingForTab(tabId);
+      await publishProgress(tabId, session);
+    }
   }).catch(() => {});
 });
 
@@ -174,12 +263,13 @@ chrome.runtime.onMessage.addListener((message, sender, respond) => {
     }).then(() => respond({ ok: true }), (error) => respond({ error: error.message }));
     return true;
   }
-  if (message?.action === "hide-progress" && sender.tab && sender.frameId === 0 && requestUrl(sender.url)) {
+  if (message?.action === "dock-progress" && sender.tab && sender.frameId === 0 && requestUrl(sender.url)
+    && (message.side === "left" || message.side === "right")) {
     const tabId = sender.tab.id;
     update(tabId, async () => {
       const session = await readSession(tabId);
       if (!session) return;
-      const next = { ...session, panelHidden: true };
+      const next = { ...session, dockSide: message.side };
       await save(next);
       await publishProgress(tabId, next);
     }).then(() => respond({ ok: true }), () => respond({ ok: false }));
@@ -200,6 +290,8 @@ chrome.runtime.onMessage.addListener((message, sender, respond) => {
       if (session && !session.stopped) {
         const stopped = { ...session, stopped: true, stoppedAt: Date.now() };
         await save(stopped);
+        recordingTabs.delete(tabId);
+        clearPendingForTab(tabId);
         await chrome.alarms.clear(alarmPrefix + tabId);
         await publishProgress(tabId, stopped);
       }

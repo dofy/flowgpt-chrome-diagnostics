@@ -20,7 +20,9 @@ body { margin: 0; width: 440px; background: var(--paper); color: var(--ink); }
 main { display: flex; flex-direction: column; max-height: min(580px, var(--popup-limit, 580px)); padding: 14px 17px; }
 main > :not(#results) { flex: none; }
 header { display: flex; align-items: center; gap: 8px; padding-bottom: 11px; border-bottom: 1px solid var(--line); }
+.brand { display: flex; align-items: baseline; gap: 7px; min-width: 0; }
 h1 { font-size: 1.68rem; line-height: 1.12; letter-spacing: -.042em; margin: 0; }
+.version { flex: none; color: var(--muted); font-size: .76rem; line-height: 1.2; white-space: nowrap; }
 p { margin: 0; }
 .capture-status { display: flex; align-items: center; gap: 7px; margin-top: 9px; color: var(--muted); }
 .capture-status strong::before {
@@ -35,10 +37,11 @@ p { margin: 0; }
 }
 .capture-status:is([data-phase="recording"], [data-phase="ready"]) { color: var(--accent); }
 .capture-status[data-phase="detected"] { color: var(--warning); }
-#countdown { margin-left: auto; font-variant-numeric: tabular-nums; }
+#countdown { margin-left: auto; font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-variant-numeric: tabular-nums; }
 #instructions { margin-block: 9px 8px; }
 .capture-actions { display: flex; justify-content: space-between; align-items: center; gap: 8px; }
 .capture-actions:has(#recording:not([hidden])) { margin-top: 5px; }
+.capture-actions:has(#stop:not([hidden])) { margin-top: 10px; }
 .capture-actions .controls { flex: none; }
 #instructions h2 { margin: 0 0 5px; font-size: 1rem; }
 #instructions ol { margin: 0; padding-inline-start: 20px; }
@@ -58,6 +61,7 @@ button {
 }
 button:hover { background: var(--accent-hover); }
 .secondary, #stop { background: white; color: var(--ink); border-color: var(--control-border); }
+#stop { min-height: 32px; padding: 4px 10px; }
 .secondary:hover:enabled, #stop:hover { background: var(--accent-soft); }
 button:disabled { background: #e6e1f5; color: var(--muted); border-color: var(--line); cursor: default; }
 :focus-visible { outline: 2px solid var(--focus); outline-offset: 3px; }

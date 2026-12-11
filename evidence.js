@@ -1,6 +1,7 @@
 import { isRecording, requestUrl } from "./diagnostics.js";
 import { classifyFailure, failureTypes, requestAreas } from "./classification.js";
 import { createZip } from "./zip.js";
+import { makeCurl, replayNotes } from "./replay.js";
 
 function hideProgress(tabId, hidden) {
   return chrome.tabs.sendMessage(tabId, { type: "suspend-progress", hidden }, { frameId: 0 }).catch(() => {});
@@ -46,11 +47,14 @@ export async function saveEvidence(tabId, report) {
   const font = "16px monospace";
   context.font = font;
   const characters = Math.floor((width - 2 * margin) / context.measureText("M").width);
-  const lines = report.split("\n").flatMap((line) => {
+  const allLines = report.split("\n").flatMap((line) => {
     const chunks = [];
     for (let index = 0; index < line.length; index += characters) chunks.push(line.slice(index, index + characters));
     return chunks;
   });
+  const lines = allLines.length > 150
+    ? [...allLines.slice(0, 149), "Report shortened in this image. Use Copy report or Download ZIP for the full cURL."]
+    : allLines;
   const reportHeight = 2 * margin + lines.length * lineHeight;
   canvas.width = width;
   canvas.height = reportHeight + imageHeight;
@@ -88,6 +92,11 @@ export async function saveBundle(session, selected, report, vpn) {
       cloudflare_error_origin: failure.cfErrorOrigin ?? "",
       network_error: failure.error,
       request_type: failure.type,
+      request_headers: failure.requestHeaders ?? [],
+      request_header_capture: failure.headerCapture ?? "unavailable",
+      request_body: failure.requestBody ?? null,
+      curl_command: makeCurl(failure),
+      replay_notes: replayNotes(failure),
       selected: failure.id === selected.id,
     };
   });
@@ -110,10 +119,11 @@ export async function saveBundle(session, selected, report, vpn) {
     "Failed requests in this bundle: " + metadata.error_count,
     "Screenshot page: " + metadata.screenshot_page_url,
     "Screenshot taken (UTC): " + metadata.screenshot_time_utc,
+    "This bundle may contain live credentials in URLs, headers, bodies and cURL commands. Share privately only with trusted support.",
     ...(recording ? ["This bundle includes the failures recorded so far."] : []),
     ...(session.limitReached ? ["Recording ended when Chrome’s session storage filled up. Additional failures may be missing."] : []),
   ];
-  const csvCell = (value) => '"' + String(value ?? "").replaceAll('"', '""') + '"';
+  const csvCell = (value) => '"' + String(value == null ? "" : typeof value === "object" ? JSON.stringify(value) : value).replaceAll('"', '""') + '"';
   const columns = Object.keys(errors[0]);
   const csv = [columns, ...errors.map((entry) => columns.map((key) => entry[key]))]
     .map((row) => row.map(csvCell).join(",")).join("\r\n") + "\r\n";
