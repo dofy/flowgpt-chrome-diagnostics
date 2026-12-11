@@ -50,11 +50,11 @@ async function clearSession(tabId) {
   await chrome.alarms.clear(alarmPrefix + tabId);
 }
 
-async function startRecording(tabId) {
+async function startRecording(tabId, requireActive = true) {
   const tab = await chrome.tabs.get(tabId);
-  if (!tab.active || !requestUrl(tab.url)) throw new Error("Open FlowGPT or Emochi in this tab first.");
+  if ((requireActive && !tab.active) || !requestUrl(tab.url)) throw new Error("Open FlowGPT or Emochi in this tab first.");
   if (!await chrome.permissions.contains({ origins: RECORDING_ORIGINS })) {
-    throw new Error("Allow access to sites requested by this tab before recording.");
+    throw new Error("Open the extension and grant website access before recording again.");
   }
   const previous = await readSession(tabId);
   const startedAt = Date.now();
@@ -254,12 +254,16 @@ chrome.alarms.onAlarm.addListener((alarm) => {
 });
 
 chrome.runtime.onMessage.addListener((message, sender, respond) => {
-  if (message?.action === "restart-progress" && sender.tab && sender.frameId === 0 && requestUrl(sender.url)) {
+  if (message?.action === "restart-progress" && sender.tab && sender.frameId === 0) {
+    if (!requestUrl(sender.url)) {
+      respond({ error: "Return to FlowGPT or Emochi in this tab before recording again." });
+      return false;
+    }
     const tabId = sender.tab.id;
     update(tabId, async () => {
       const session = await readSession(tabId);
       if (!session || isRecording(session)) throw new Error("This recording has not finished.");
-      await startRecording(tabId);
+      await startRecording(tabId, false);
     }).then(() => respond({ ok: true }), (error) => respond({ error: error.message }));
     return true;
   }

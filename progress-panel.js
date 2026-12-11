@@ -48,7 +48,7 @@
     ".orb, .orb *, .card, .card * { cursor: grab; }",
     ":host([data-dragging=true]) .orb, :host([data-dragging=true]) .orb *,",
     ":host([data-dragging=true]) .card, :host([data-dragging=true]) .card * { cursor: grabbing; }",
-    ".card .collapse, .card .collapse * { cursor: pointer; }",
+    ".card .restart, .card .restart *, .card .collapse, .card .collapse * { cursor: pointer; }",
     ".top, .phase { display: flex; align-items: center; gap: 7px; }",
     ".top { justify-content: space-between; color: var(--muted); margin-bottom: 4px; }",
     ".title { display: flex; align-items: baseline; gap: 4px; min-width: 0; flex: 1; line-height: 1.2; user-select: none; }",
@@ -307,8 +307,9 @@
   });
 
   function startDrag(event, surface) {
-    if (!event.isPrimary || event.button !== 0 || (surface === card && collapse.contains(event.target))) return;
-    const grip = surface === card && restart.contains(event.target) ? restart : event.currentTarget;
+    if (!event.isPrimary || event.button !== 0 || (surface === card
+      && (restart.contains(event.target) || collapse.contains(event.target)))) return;
+    const grip = event.currentTarget;
     let baseX = 0;
     let baseY = 0;
     if (dockAnimation) {
@@ -414,9 +415,9 @@
     feedback = "";
     try {
       const response = await chrome.runtime.sendMessage({ action: "restart-progress" });
-      if (!response?.ok) throw new Error("Could not restart recording.");
-    } catch {
-      feedback = "Could not restart recording. Open the extension to try again.";
+      if (!response?.ok) throw new Error(response?.error || "Could not restart recording. Open the extension to try again.");
+    } catch (error) {
+      feedback = error.message || "Could not restart recording. Open the extension to try again.";
     } finally {
       restarting = false;
       render();
